@@ -283,8 +283,10 @@ class QueryManager:
         search.date 重新拉 day/info 并渲染表格——这样就不需要刷新页面，
         预解的验证码也不会被作废。
         """
+        # 注意：arguments[0] 在 execute_script 的顶层才有效，套一层 IIFE 会拿到空参数
         script = """
-        (function () {
+        var __day = arguments[0];
+        (function (day) {
           try {
             var seen = new Set(); var vm = null;
             function walk(n, d) {
@@ -296,11 +298,17 @@ class QueryManager:
             if (!vm) return JSON.stringify({ok: false, reason: 'no-vm'});
             window.__bb_vm = vm;
             if (!vm.search) vm.search = {};
-            vm.search.date = arguments[0];
+            vm.search.date = day;
+            // 让日期列表只包含目标日，避免 submitData 用错索引
+            if (Array.isArray(vm.reservationDateList)) {
+              vm.reservationDateList.splice(0, vm.reservationDateList.length, day);
+            } else {
+              vm.reservationDateList = [day];
+            }
             vm.getReserveDate();
-            return JSON.stringify({ok: true});
+            return JSON.stringify({ok: true, day: day});
           } catch (e) { return JSON.stringify({ok: false, reason: String(e)}); }
-        })()
+        })(__day)
         """
         try:
             result = self._js(script, wanted) or "{}"
@@ -314,15 +322,16 @@ class QueryManager:
 
     def _table_matches(self, day: str) -> bool:
         script = """
-        (function () {
+        var __day = arguments[0];
+        (function (day) {
           var vm = window.__bb_vm;
           if (!vm) return false;
           var rows = vm.tableVenueSite || [];
           if (!rows.length) return false;
-          if (vm.search && vm.search.date !== arguments[0]) return false;
+          if (vm.search && vm.search.date !== day) return false;
           var cells = document.querySelectorAll('.reserveBlock');
           return cells.length > 0;
-        })()
+        })(__day)
         """
         try:
             return bool(self._js(script, day))
