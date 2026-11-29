@@ -267,7 +267,9 @@ class TicketGrabbingPipeline(BasePipeline):
 
     def _state_focus(self) -> bool:
         """是否用「改组件状态 + getReserveDate」代替整页刷新（默认开）。"""
-        return bool(self.config.get("runtime.state_focus", True))
+        # 2026-11-30 实测：状态切日期会把页面的日期栏搞没（date-bar-missing），
+        # 在修好之前默认关闭，避免影响抢票。
+        return bool(self.config.get("runtime.state_focus", False))
 
     def _api_mode(self) -> bool:
         """抢票是否走「纯接口下单」（默认开）。"""

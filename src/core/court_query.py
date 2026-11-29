@@ -286,7 +286,7 @@ class QueryManager:
         # 注意：arguments[0] 在 execute_script 的顶层才有效，套一层 IIFE 会拿到空参数
         script = """
         var __day = arguments[0];
-        (function (day) {
+        return (function (day) {
           try {
             var seen = new Set(); var vm = null;
             function walk(n, d) {
@@ -323,7 +323,7 @@ class QueryManager:
     def _table_matches(self, day: str) -> bool:
         script = """
         var __day = arguments[0];
-        (function (day) {
+        return (function (day) {
           var vm = window.__bb_vm;
           if (!vm) return false;
           var rows = vm.tableVenueSite || [];
