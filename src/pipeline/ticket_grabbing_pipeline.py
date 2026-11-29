@@ -271,6 +271,22 @@ class TicketGrabbingPipeline(BasePipeline):
         # 在修好之前默认关闭，避免影响抢票。
         return bool(self.config.get("runtime.state_focus", False))
 
+    def _presolved_captcha(self):
+        """拿页面预解出来的 (verification, token)，超过 TTL 返回 None。"""
+        flow = getattr(self, "submit_captcha", None)
+        pre = getattr(flow, "presolved", None) if flow is not None else None
+        if pre is None:
+            return None
+        ttl = float(self.config.get("captcha.presolve_ttl", 150) or 150)
+        try:
+            age = pre.age()
+        except Exception:  # noqa: BLE001
+            return None
+        if age > ttl:
+            self.logger.info("预解已放置 %ss 超过 %ss，不使用", int(age), int(ttl))
+            return None
+        return pre
+
     def _api_mode(self) -> bool:
         """抢票是否走「纯接口下单」（默认开）。"""
         return bool(self.config.get("booking.use_api_submit", True))
@@ -363,7 +379,7 @@ class TicketGrabbingPipeline(BasePipeline):
             self.logger.warning("现场解验证码失败: %s", error)
             return None
 
-    def _book_via_api(self, play_day: date, court: str, slots, cells):
+    def _book_via_api(self, play_day: date, court: str, slots, cells, presolved=None):
         """纯接口下单：不刷新页面、不选 DOM。返回 BookingOutcome 或 None（表示回落页面）。"""
         client = self._api_client_or_none()
         provider = self._captcha_provider()
@@ -382,6 +398,25 @@ class TicketGrabbingPipeline(BasePipeline):
         except Exception:  # noqa: BLE001
             return None
         buddy = self._buddy_id([str(self.config.get("user.partner_name") or "").strip()])
+        if presolved is not None:
+            payload = build_order_payload(
+                client, play_day.isoformat(), entries, buddy_ids=buddy,
+                phone=str(self.config.get("user.username") or ""),
+            )
+            payload["captchaVerification"] = presolved.verification
+            payload["captchaToken"] = presolved.token
+            started = time.monotonic()
+            status, body = submit_order(client, payload)
+            self.logger.info("[指标] 用预解验证码接口下单（%sms）：%s",
+                             int((time.monotonic() - started) * 1000), (body or "")[:160])
+            try:
+                data = json.loads(body or "{}")
+            except Exception:  # noqa: BLE001
+                data = {}
+            if str(data.get("code")) == "200" and isinstance(data.get("data"), dict):
+                self.logger.info("预订成功（预解验证码 + 接口）：%s %s", court, ", ".join(slots))
+                return BookingOutcome.CREATED
+            return None
         for attempt in range(1, 4):
             captcha = self._take_api_captcha(client, provider)
             if not captcha:
@@ -637,7 +672,10 @@ class TicketGrabbingPipeline(BasePipeline):
                 result["error"] = "captcha-blocked"
                 return []
             refresh = str(self.config.get("runtime.grid_refresh", "auto"))
-            if self._api_mode():
+            if self._presolved_captcha() is not None:
+                # 有预解验证码就可以直接用接口下单，页面表格完全不需要 → 不刷新
+                self.logger.info("[指标] 有预解验证码：跳过整页刷新与 DOM，直接用探测数据")
+            elif self._api_mode():
                 self.logger.info("[指标] 接口模式：跳过日期刷新与 DOM 读表")
             elif self._state_focus() and self.query_manager.focus_date_by_state(play_day):
                 self.logger.info("[指标] 用组件状态切到 %s（未整页刷新）", play_day)
@@ -924,6 +962,19 @@ class TicketGrabbingPipeline(BasePipeline):
             self.logger.info("[指标] 放场→开始提交=%dms",
                              int((self._now() - target).total_seconds() * 1000))
             started = time.monotonic()
+            presolved = self._presolved_captcha()
+            if presolved is not None:
+                cells = (getattr(self, "_released_probe", None) or {}).get("cells")
+                outcome = self._book_via_api(play_day, court, slots, cells, presolved=presolved)
+                if outcome is BookingOutcome.CREATED:
+                    elapsed = int((time.monotonic() - started) * 1000)
+                    self.summary.setdefault("timings", {})[f"attempt_{index}_ms"] = elapsed
+                    self.summary["presolved_api_used"] = True
+                    self._note(state="done", outcome="created", message="接口已建单（预解验证码），请 15 分钟内付款")
+                    self.logger.info("[指标] 放场→预解+接口建单=%dms",
+                                     int((self._now() - target).total_seconds() * 1000))
+                    self._notify(play_day, court, slots)
+                    return True
             if self._api_mode():
                 cells = (getattr(self, "_released_probe", None) or {}).get("cells")
                 api_outcome = self._book_via_api(play_day, court, slots, cells)
