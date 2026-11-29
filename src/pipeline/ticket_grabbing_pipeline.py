@@ -265,6 +265,10 @@ class TicketGrabbingPipeline(BasePipeline):
                 return False
         return False
 
+    def _state_focus(self) -> bool:
+        """是否用「改组件状态 + getReserveDate」代替整页刷新（默认开）。"""
+        return bool(self.config.get("runtime.state_focus", True))
+
     def _api_mode(self) -> bool:
         """抢票是否走「纯接口下单」（默认开）。"""
         return bool(self.config.get("booking.use_api_submit", True))
@@ -427,7 +431,9 @@ class TicketGrabbingPipeline(BasePipeline):
         if self.stopped:
             return
         try:
-            if self.query_manager.focus_date(play_day.isoformat(), fresh=False):
+            if self._state_focus() and self.query_manager.focus_date_by_state(play_day.isoformat()):
+                self.logger.info("预热：已用组件状态切到 %s（未刷新）", play_day)
+            elif self.query_manager.focus_date(play_day.isoformat(), fresh=False):
                 self.logger.info("预热：%s 已显示在预约表上，放场时只需要刷新数据", play_day)
             else:
                 # 目标日期还没放场，先把前一天渲染出来：表格/Vue 组件热起来，
@@ -523,6 +529,9 @@ class TicketGrabbingPipeline(BasePipeline):
         """
         try:
             if self.query_manager is None:
+                return True
+            if self._state_focus():
+                self.logger.info("启用状态切日期（不刷新），预解可保留")
                 return True
             if getattr(self.query_manager, "patch_date_bar", False):
                 # 已启用「不整页刷新」：预解 token 不会被刷新销毁，值得预解
@@ -628,6 +637,8 @@ class TicketGrabbingPipeline(BasePipeline):
             refresh = str(self.config.get("runtime.grid_refresh", "auto"))
             if self._api_mode():
                 self.logger.info("[指标] 接口模式：跳过日期刷新与 DOM 读表")
+            elif self._state_focus() and self.query_manager.focus_date_by_state(play_day):
+                self.logger.info("[指标] 用组件状态切到 %s（未整页刷新）", play_day)
             elif not self.query_manager.focus_date(play_day, fresh=True, refresh=refresh):
                 detail = getattr(self.query_manager, "last_query_status", {})
                 result["error"] = detail.get("error") if isinstance(detail, dict) else "date-not-ready"

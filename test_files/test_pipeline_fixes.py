@@ -86,6 +86,8 @@ class PresolveUsefulTest(unittest.TestCase):
         pipeline.logger = Mock()
         pipeline.query_manager = Mock()
         pipeline.query_manager.patch_date_bar = False
+        pipeline.config = Mock()
+        pipeline.config.get.return_value = False   # 关掉接口模式与状态切日期
         return pipeline
 
     def test_skip_when_date_not_in_bar(self):

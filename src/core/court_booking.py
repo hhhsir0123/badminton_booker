@@ -355,7 +355,19 @@ class BookingManager:
             return BookingOutcome.UNKNOWN
 
         if payload.get("ok"):
-            logger.info("平台回执: %s %s", reason, message)
+            detail = {}
+            try:
+                responses = self.driver.execute_script(
+                    "return (window.__bb && window.__bb.orderResponses) || [];") or []
+                for item in reversed(responses):
+                    body = (item or {}).get("payload") or {}
+                    if isinstance(body, dict) and body.get("id"):
+                        detail = body
+                        break
+            except Exception:  # noqa: BLE001
+                detail = {}
+            logger.info("平台回执: %s %s（id=%s tradeNo=%s）", reason, message,
+                        detail.get("id"), detail.get("tradeNo"))
             return BookingOutcome.CREATED
 
         if reason == "toast":

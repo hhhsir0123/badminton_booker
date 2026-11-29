@@ -136,13 +136,17 @@ if __name__ == "__main__":
 
 
 class PrewarmAndAttemptsTest(unittest.TestCase):
+    def job(self):
+        job = pipeline(**{"runtime.state_focus": False})
+        job.query_manager = Mock()
+        job._stopped = threading.Event()
+        return job
+
     def test_prewarm_falls_back_to_previous_day(self):
         from datetime import date
 
-        job = pipeline()
-        job.query_manager = Mock()
+        job = self.job()
         job.query_manager.focus_date.side_effect = [False, True]
-        job._stopped = threading.Event()
         job._prewarm(date(2026, 11, 29))
         calls = [c.args[0] for c in job.query_manager.focus_date.call_args_list]
         self.assertEqual(calls, ["2026-11-29", "2026-11-28"])
@@ -152,10 +156,8 @@ class PrewarmAndAttemptsTest(unittest.TestCase):
     def test_prewarm_skips_previous_day_when_target_visible(self):
         from datetime import date
 
-        job = pipeline()
-        job.query_manager = Mock()
+        job = self.job()
         job.query_manager.focus_date.return_value = True
-        job._stopped = threading.Event()
         job._prewarm(date(2026, 11, 29))
         job.query_manager.focus_date.assert_called_once_with("2026-11-29", fresh=False)
 

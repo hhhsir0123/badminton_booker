@@ -498,9 +498,9 @@ class SubmitCaptchaFlow:
                 logger.warning("等验证码图片超时")
                 return False
             time.sleep(0.05)
-        # 验证码组件刚弹出时会先画一帧再稳定；太快点坐标会整体偏移，
-        # 平台返回「验证码非法校验」。实测停 1.2s 后通过率正常。
-        time.sleep(1.2)
+        # 验证码组件刚弹出时会先画一帧再稳定；太快点坐标会整体偏移。
+        # 时长可配（captcha.settle_seconds），默认 1.2s。
+        time.sleep(getattr(self, "settle_seconds", 1.2))
         tries = max(1, int(max_tries))
         for attempt in range(1, tries + 1):
             data = self.read()

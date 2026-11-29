@@ -276,6 +276,59 @@ class QueryManager:
                     result, appeared, int((time.monotonic() - started) * 1000))
         return appeared
 
+    def focus_date_by_state(self, wanted: str, timeout: float = 2.0) -> bool:
+        """不整页刷新，直接改组件状态 + getReserveDate() 切到目标日期。
+
+        放场时新日期还不在日期栏里，但组件自己的 getReserveDate() 会按
+        search.date 重新拉 day/info 并渲染表格——这样就不需要刷新页面，
+        预解的验证码也不会被作废。
+        """
+        script = """
+        (function () {
+          try {
+            var seen = new Set(); var vm = null;
+            function walk(n, d) {
+              if (!n || d > 20 || seen.has(n)) return; seen.add(n);
+              if (n.$data && n.$options && n.$options.methods && n.$options.methods.getReserveDate) vm = n;
+              (n.$children || []).forEach(function (c) { walk(c, d + 1); });
+            }
+            document.querySelectorAll('*').forEach(function (el) { if (el.__vue__ && !vm) walk(el.__vue__, 0); });
+            if (!vm) return JSON.stringify({ok: false, reason: 'no-vm'});
+            window.__bb_vm = vm;
+            if (!vm.search) vm.search = {};
+            vm.search.date = arguments[0];
+            vm.getReserveDate();
+            return JSON.stringify({ok: true});
+          } catch (e) { return JSON.stringify({ok: false, reason: String(e)}); }
+        })()
+        """
+        try:
+            result = self._js(script, wanted) or "{}"
+        except Exception as error:  # noqa: BLE001
+            logger.debug("状态切日期失败: %s", error)
+            return False
+        logger.info("状态切日期：%s", result)
+        ready = self._wait_false(lambda _: self._table_matches(wanted), max(0.3, timeout))
+        logger.info("状态切日期完成：目标=%s 就绪=%s", wanted, ready)
+        return ready
+
+    def _table_matches(self, day: str) -> bool:
+        script = """
+        (function () {
+          var vm = window.__bb_vm;
+          if (!vm) return false;
+          var rows = vm.tableVenueSite || [];
+          if (!rows.length) return false;
+          if (vm.search && vm.search.date !== arguments[0]) return false;
+          var cells = document.querySelectorAll('.reserveBlock');
+          return cells.length > 0;
+        })()
+        """
+        try:
+            return bool(self._js(script, day))
+        except Exception:  # noqa: BLE001
+            return False
+
     def focus_date(self, wanted: str, fresh: bool = False, refresh: str = "auto") -> bool:
         """让预约表显示 wanted 这一天的数据。fresh=True 时强制重新取一次数据。"""
         self.last_date = None

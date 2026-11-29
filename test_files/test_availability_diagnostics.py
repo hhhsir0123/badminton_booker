@@ -140,7 +140,9 @@ class AvailabilityClassificationTest(unittest.TestCase):
         p.logger = Mock()
         p._stopped = threading.Event()
         p.config = SimpleNamespace(
-            get=lambda key, default=None: False if key == "booking.use_api_submit" else default
+            get=lambda key, default=None: (
+                False if key in ("booking.use_api_submit", "runtime.state_focus") else default
+            )
         )
         p._clear_captcha = lambda: True
         q = Mock()
@@ -227,7 +229,9 @@ class TransportRetryTest(unittest.TestCase):
         p.logger = Mock()
         p._stopped = threading.Event()
         p.config = SimpleNamespace(
-            get=lambda key, default=None: False if key == "booking.use_api_submit" else default
+            get=lambda key, default=None: (
+                False if key in ("booking.use_api_submit", "runtime.state_focus") else default
+            )
         )
         p._clear_captcha = lambda: True
         q = Mock()
