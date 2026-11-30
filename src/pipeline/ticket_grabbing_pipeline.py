@@ -922,7 +922,8 @@ class TicketGrabbingPipeline(BasePipeline):
         offset = self._clock_offset()
         target = opening - timedelta(seconds=offset)
         if self.config.get("captcha.pre_solve", True):
-            if not self._wait_until(target - timedelta(seconds=60)):
+            lead = int(self.config.get("captcha.presolve_lead_seconds", 60) or 60)
+            if not self._wait_until(target - timedelta(seconds=max(1, lead))):
                 self._note(state="cancelled", message="任务在预解前被取消")
                 return False
             self._log_date_bar_state("T-60s")
