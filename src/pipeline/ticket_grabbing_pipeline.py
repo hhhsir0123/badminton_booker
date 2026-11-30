@@ -277,7 +277,7 @@ class TicketGrabbingPipeline(BasePipeline):
         pre = getattr(flow, "presolved", None) if flow is not None else None
         if pre is None:
             return None
-        ttl = float(self.config.get("captcha.presolve_ttl", 150) or 150)
+        ttl = float(self.config.get("captcha.presolve_fast_ttl", 30) or 30)
         try:
             age = pre.age()
         except Exception:  # noqa: BLE001
@@ -992,6 +992,16 @@ class TicketGrabbingPipeline(BasePipeline):
                     self.query_manager.focus_date(play_day.isoformat(), fresh=False)
                 except Exception:  # noqa: BLE001
                     pass
+            # 快路失败回落页面时，页面可能还停在前一天（快路跳过了刷新）——
+            # 必须先把页面切到目标日期，否则选场点到的都是别的日期的格子。
+            try:
+                day_text = play_day.isoformat()
+                if not self.query_manager.is_active(day_text):
+                    self.logger.info("[指标] 回落页面：先把页面切到 %s", day_text)
+                    self.query_manager.focus_date(day_text, fresh=True)
+            except Exception as error:  # noqa: BLE001
+                self.logger.warning("回落页面切日期失败: %s", error)
+
             if index == 1 and self._validate_pre_solved():
                 presolved_result = self._submit_presolved(court, slots)
                 if presolved_result == "ok":
