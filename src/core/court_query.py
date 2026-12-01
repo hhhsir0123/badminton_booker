@@ -299,12 +299,8 @@ class QueryManager:
             window.__bb_vm = vm;
             if (!vm.search) vm.search = {};
             vm.search.date = day;
-            // 让日期列表只包含目标日，避免 submitData 用错索引
-            if (Array.isArray(vm.reservationDateList)) {
-              vm.reservationDateList.splice(0, vm.reservationDateList.length, day);
-            } else {
-              vm.reservationDateList = [day];
-            }
+            // 不要动 reservationDateList：getReserveDate 会按响应自己更新它，
+            // 手动替换会把页面日期栏搞没（2026-12-01 07:00 的故障就是这个）。
             vm.getReserveDate();
             return JSON.stringify({ok: true, day: day});
           } catch (e) { return JSON.stringify({ok: false, reason: String(e)}); }
